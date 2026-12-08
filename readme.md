@@ -73,7 +73,7 @@ Editors mark individual posts, pages, custom post type items (such as Resources)
 
 In the editor sidebar, open the **Members Only** box and check **Members Only**. Site administrators can still open the item.
 
-The box appears on every public post type that has an admin screen, so custom post types added later get it automatically. Popup Maker's Popups and Popup Themes are left out because they are never opened as pages. Media files use their own checkbox, described below. A developer can change the list with the `msebaa_members_only_post_types` filter:
+The box appears on every public post type that has an admin screen, so custom post types added later get it automatically.   Media files use their own checkbox, described below. A developer can change the list with the `msebaa_members_only_post_types` filter:
 
 ```php
 add_filter( 'msebaa_members_only_post_types', function ( array $types ): array {
@@ -90,9 +90,9 @@ WordPress administrators and editors always count as receiving member benefits. 
 | Signed-in member currently receiving benefits, including administrators and editors | The full content                                                                                                                                       |
 | Everyone else, including a signed-in person whose benefits are false/unknown | The body is replaced with the Content Denial Message (default: “This content is for logged-in members only.”) and a **Sign in** link back to this item |
 
-Archive, search, and feed listings are left as the theme renders them. Titles and excerpts of members only posts can appear there. The restriction applies when the single item is opened.
+Archive, search, and feed listings are left as the theme renders them. Titles and excerpts of members-only items can appear there. The restriction applies when the single item is opened.
 
-The REST API follows the same rule. For a members-only item, people who cannot view it get an empty `content` and `excerpt`, marked `"protected": true`, from `/wp-json/wp/v2/...`. People who can edit the item get the full response, so the block editor keeps working.
+The REST API follows the same rule. For a members-only item, people who cannot view it get an empty `content` and `excerpt`, marked `"protected": true`, from `/wp-json/wp/v2/...`. The Yoast SEO `yoast_head` and `yoast_head_json` fields are removed from those responses too, because Yoast can build `og:description` from the body. People who can edit the item get the full response, so the block editor keeps working.
 
 Templates should print the body with `the_content()`. The plugin replaces restricted content on that filter. **Anything a template prints outside `the_content()`, such as ACF or other custom fields, is not hidden automatically.** Wrap it with `msebaa_can_view()` (see [Theme helpers](#theme-helpers)):
 
@@ -105,6 +105,7 @@ if ( msebaa_can_view() ) {
 ```
 
 Files chosen in a file field are protected separately when the file itself is marked Members Only.
+
 
 ### Media
 
@@ -265,7 +266,7 @@ The plugin ships a small layout stylesheet and leaves colors and type to the the
 | `.msebaa-sso-form__error`     | Sign-in error                              |
 | `.msebaa-sso-form__forgot`    | **Forgot password?** disclosure            |
 | `.msebaa-password-reset`      | Reset form                                 |
-| `.msebaa-members-only`        | Denial message on a locked post or page    |
+| `.msebaa-members-only`        | Denial message on a locked item            |
 | `.msebaa-media-denied`        | Denial message after a locked file request |
 
 ## Sign-in behavior
