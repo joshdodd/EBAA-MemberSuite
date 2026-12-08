@@ -100,7 +100,7 @@ Templates should print the body with `the_content()`. The plugin replaces restri
 if ( msebaa_can_view() ) {
 	the_field( 'resource_summary' );
 } else {
-	echo msebaa_get_denial_message(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped markup.
+	echo msebaa_get_denial_message();  
 }
 ```
 
