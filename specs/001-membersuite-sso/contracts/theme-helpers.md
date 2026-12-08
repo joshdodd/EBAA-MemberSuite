@@ -69,3 +69,15 @@ WordPress logout URL via `wp_logout_url()`, with optional local redirect.
 
 - No direct MemberSuite HTTP from themes
 - No access to internal `Msebaa_*` client classes as public API
+
+## `msebaa_can_view( int $post_id = 0 ): bool`
+
+True when the item is not members-only, or the requester passes the members-only entitlement predicate. `$post_id` defaults to the current loop post.
+
+**Default**: `true` (no item, so nothing to restrict)
+
+## `msebaa_get_denial_message( int $post_id = 0 ): string`
+
+Escaped denial markup (Content Denial Message plus Sign in / Sign out link) for the item. Does not echo. `$post_id` defaults to the current loop post.
+
+**Default**: `''`

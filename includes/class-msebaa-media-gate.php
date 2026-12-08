@@ -1011,13 +1011,20 @@ class Msebaa_Media_Gate {
 	}
 
 	/**
-	 * Post and page IDs whose content contains any needle.
+	 * IDs of posts, pages, and public custom post type items whose content contains any needle.
 	 *
 	 * @param string[] $needles Substrings to find.
 	 * @return int[]
 	 */
 	private static function post_ids_containing( array $needles ): array {
 		global $wpdb;
+
+		$post_types = Msebaa_Content_Gate::content_post_types();
+		if ( array() === $post_types ) {
+			return array();
+		}
+
+		$type_placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
 
 		$ids = array();
 		foreach ( $needles as $needle ) {
@@ -1030,8 +1037,9 @@ class Msebaa_Media_Gate {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$found = $wpdb->get_col(
 				$wpdb->prepare(
-					"SELECT ID FROM {$wpdb->posts} WHERE post_type IN ('post','page') AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s",
-					$like
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders built from the post type count.
+					"SELECT ID FROM {$wpdb->posts} WHERE post_type IN ({$type_placeholders}) AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s",
+					array_merge( $post_types, array( $like ) )
 				)
 			);
 

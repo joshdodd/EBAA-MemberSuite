@@ -8,7 +8,7 @@
 | Item | Value |
 |------|--------|
 | UI | One checkbox labeled “Members Only” (translatable) per item |
-| Objects | `post` and `page`: sidebar meta box. `attachment`: media-details field only (`attachment_fields_to_edit`). No sidebar meta box on Edit Media |
+| Objects | Every public post type with an admin UI (`post`, `page`, and custom post types, except Popup Maker's `popup` and `popup_theme`; filter `msebaa_members_only_post_types`): sidebar meta box. `attachment`: media-details field only (`attachment_fields_to_edit`). No sidebar meta box on Edit Media |
 | Who can change | Users who can edit that object (`edit_post` / attachment caps) |
 | Persistence | Post meta `_msebaa_members_only` = `'1'` when checked; meta deleted when unchecked |
 | Save guards | Capability check + nonce; ignore POST from users who cannot edit |
@@ -24,13 +24,15 @@ allowed =
 
 Administrators and editors always have `receives_member_benefits` cached as true. Sign-in does not store false for those roles, and it does not change their WordPress role. If benefits status is unknown or missing for any other logged-in user → **not allowed** (fail closed).
 
-## Posts and pages (singular view)
+## Posts, pages, and custom post types (singular view)
 
 | Requester | Behavior |
 |-----------|----------|
 | Allowed | Full `the_content` |
 | Denied | Restricted body hidden; show message: content is for logged-in members only; include link to configured login page with return URL to this singular permalink |
 | Archives / search / feeds | Titles/excerpts may appear; enforcement on singular open only |
+| REST API (`rest_prepare_{type}`) | Denied requesters who cannot `edit_post` get `content` and `excerpt` with `rendered` = `''` and `protected` = `true` |
+| Template output outside `the_content` | Not gated by the plugin; themes wrap it with `msebaa_can_view()` |
 
 ## Media (direct access)
 

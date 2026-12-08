@@ -401,3 +401,50 @@ function msebaa_get_logout_url( string $redirect = '' ): string {
 
 	return wp_logout_url( $target );
 }
+
+/**
+ * Whether the current visitor may see a members-only item.
+ *
+ * True when the item is not flagged Members Only, the visitor is a site
+ * administrator, or the visitor receives member benefits. Use it to wrap
+ * template output the plugin cannot gate on its own, such as custom fields
+ * printed outside `the_content()`. Reads cached data only; does not call
+ * MemberSuite.
+ *
+ * Defaults to the current post in the loop. Safe default when no item is
+ * given or found: true, because there is nothing to restrict.
+ *
+ * @param int $post_id Optional post, page, or custom post type item ID.
+ */
+function msebaa_can_view( int $post_id = 0 ): bool {
+	if ( $post_id <= 0 && function_exists( 'get_the_ID' ) ) {
+		$post_id = (int) get_the_ID();
+	}
+
+	if ( $post_id <= 0 || ! class_exists( 'Msebaa_Content_Gate' ) ) {
+		return true;
+	}
+
+	return Msebaa_Content_Gate::is_allowed( $post_id );
+}
+
+/**
+ * Members-only denial markup for an item: the Content Denial Message plus a
+ * Sign in (or Sign out) link, as shown in place of a restricted body.
+ *
+ * Returns escaped HTML ready to echo. Defaults to the current post in the
+ * loop. Safe default when no item is given or found: empty string.
+ *
+ * @param int $post_id Optional post, page, or custom post type item ID.
+ */
+function msebaa_get_denial_message( int $post_id = 0 ): string {
+	if ( $post_id <= 0 && function_exists( 'get_the_ID' ) ) {
+		$post_id = (int) get_the_ID();
+	}
+
+	if ( $post_id <= 0 || ! class_exists( 'Msebaa_Content_Gate' ) ) {
+		return '';
+	}
+
+	return Msebaa_Content_Gate::denial_markup( $post_id );
+}

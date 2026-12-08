@@ -67,22 +67,44 @@ The form stays on the same page and shows one of these messages:
 
 ## Members-only content
 
-Editors mark individual posts, pages, and media files.
+Editors mark individual posts, pages, custom post type items (such as Resources), and media files.
 
-### Posts and pages
+### Posts, pages, and custom post types
 
 In the editor sidebar, open the **Members Only** box and check **Members Only**. Site administrators can still open the item.
 
+The box appears on every public post type that has an admin screen, so custom post types added later get it automatically. Popup Maker's Popups and Popup Themes are left out because they are never opened as pages. Media files use their own checkbox, described below. A developer can change the list with the `msebaa_members_only_post_types` filter:
+
+```php
+add_filter( 'msebaa_members_only_post_types', function ( array $types ): array {
+	return array_diff( $types, array( 'product' ) ); // No Members Only box on products.
+} );
+```
+
+A type removed this way is no longer gated, even if an item of that type was marked Members Only earlier.
+
 WordPress administrators and editors always count as receiving member benefits. That stays true when they are not linked to MemberSuite, and when a later sign-in reports benefits as false. Sign-in does not change their administrator or editor role.
 
-| Who is viewing the single post or page                                       | What they see                                                                                                                                          |
+| Who is viewing the single item                                               | What they see                                                                                                                                          |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Signed-in member currently receiving benefits, including administrators and editors | The full content                                                                                                                                       |
 | Everyone else, including a signed-in person whose benefits are false/unknown | The body is replaced with the Content Denial Message (default: “This content is for logged-in members only.”) and a **Sign in** link back to this item |
 
-Archive, search, and feed listings are left as the theme renders them. Titles and excerpts of members only posts can appear there. The restriction applies when the single post or page is opened.
+Archive, search, and feed listings are left as the theme renders them. Titles and excerpts of members only posts can appear there. The restriction applies when the single item is opened.
 
-Templates should print the body with `the_content()`. The plugin replaces restricted content on that filter.
+The REST API follows the same rule. For a members-only item, people who cannot view it get an empty `content` and `excerpt`, marked `"protected": true`, from `/wp-json/wp/v2/...`. People who can edit the item get the full response, so the block editor keeps working.
+
+Templates should print the body with `the_content()`. The plugin replaces restricted content on that filter. **Anything a template prints outside `the_content()`, such as ACF or other custom fields, is not hidden automatically.** Wrap it with `msebaa_can_view()` (see [Theme helpers](#theme-helpers)):
+
+```php
+if ( msebaa_can_view() ) {
+	the_field( 'resource_summary' );
+} else {
+	echo msebaa_get_denial_message(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped markup.
+}
+```
+
+Files chosen in a file field are protected separately when the file itself is marked Members Only.
 
 ### Media
 
@@ -90,7 +112,7 @@ Mark a file from the Media Library or the attachment edit screen. There is one *
 
 Check **Members Only** and save. The plugin moves that file, including resized and scaled copies, out of `wp-content/uploads` into a private folder next to the WordPress directory. The public uploads address no longer points at a file. The **File URL** field changes to a download link on the site, shaped like `/?msebaa_download=123`.
 
-**Use that File URL when inserting the file**. If a post or page already contains the old uploads address, saving the checkbox rewrites those stored links to the download link. Rendered content does the same for any uploads address that is still present. Clearing the checkbox moves the files back to `wp-content/uploads` and points those links at the public file again.
+**Use that File URL when inserting the file**. If a post, page, or public custom post type item already contains the old uploads address, saving the checkbox rewrites those stored links to the download link. Rendered content does the same for any uploads address that is still present. Clearing the checkbox moves the files back to `wp-content/uploads` and points those links at the public file again.
 
 Files that were marked Members Only before this protection was in place stay in `wp-content/uploads` until an editor opens the file and clicks **Update** once. That save moves them.
 
@@ -105,7 +127,7 @@ The same redirect applies to the attachment permalink, the old uploads address, 
 
 ## Theme helpers
 
-Themes read membership through these helper unctions. They are the supported API. Call them after `init`, in any template. They do not print output, stop the request, or contact MemberSuite. When membership is unknown they return the default listed below.
+Themes read membership through these helper functions. They are the supported API. Call them after `init`, in any template. They do not print output, stop the request, or contact MemberSuite. When membership is unknown they return the default listed below.
 
 ### `msebaa_is_user_logged_in(): bool`
 
@@ -186,6 +208,20 @@ WordPress logout URL. An optional local `$redirect` is where the visitor lands a
 
 ```php
 $logout_url = msebaa_get_logout_url( home_url( '/' ) );
+```
+
+### `msebaa_can_view( int $post_id = 0 ): bool`
+
+True when the visitor may see the item: it is not marked Members Only, or the visitor is a site administrator, or the visitor receives member benefits. Defaults to the current post in the loop. Use it to hide template output that is printed outside `the_content()`. Default: `true` when no item is found.
+
+### `msebaa_get_denial_message( int $post_id = 0 ): string`
+
+The same escaped HTML that replaces a restricted body: the Content Denial Message and a **Sign in** link back to the item (or **Sign out** for a signed-in person without benefits). Defaults to the current post in the loop. Default: `''` when no item is found.
+
+```php
+if ( ! msebaa_can_view() ) {
+	echo msebaa_get_denial_message(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped markup.
+}
 ```
 
 ### Sample login header greeting with helpers

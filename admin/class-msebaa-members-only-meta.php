@@ -1,7 +1,7 @@
 <?php
 /**
- * Members Only controls: sidebar meta box for posts and pages,
- * media-details checkbox for attachments.
+ * Members Only controls: sidebar meta box for posts, pages, and public
+ * custom post types; media-details checkbox for attachments.
  *
  * @package Msebaa
  */
@@ -26,16 +26,6 @@ class Msebaa_Members_Only_Meta {
 	public const NONCE_FIELD = 'msebaa_members_only_nonce';
 
 	/**
-	 * Post types that show the sidebar Members Only meta box.
-	 *
-	 * Attachments use the media-details field only, so Edit Media does not
-	 * show a second sidebar checkbox.
-	 *
-	 * @var string[]
-	 */
-	private const POST_TYPES = array( 'post', 'page' );
-
-	/**
 	 * Register the meta box, the media-details field, and save-failure notices.
 	 */
 	public static function register(): void {
@@ -47,10 +37,13 @@ class Msebaa_Members_Only_Meta {
 	}
 
 	/**
-	 * Add the checkbox meta box to posts and pages.
+	 * Add the checkbox meta box to every gated post type.
+	 *
+	 * See Msebaa_Content_Gate::post_types(). Attachments use the media-details
+	 * field only, so Edit Media does not show a second sidebar checkbox.
 	 */
 	public static function add_meta_boxes(): void {
-		foreach ( self::POST_TYPES as $post_type ) {
+		foreach ( Msebaa_Content_Gate::post_types() as $post_type ) {
 			add_meta_box(
 				'msebaa_members_only',
 				__( 'Members Only', 'membersuite-ebaa' ),
@@ -104,7 +97,7 @@ class Msebaa_Members_Only_Meta {
 	 * @param WP_Post $post    Post object.
 	 */
 	public static function save( int $post_id, WP_Post $post ): void {
-		if ( ! in_array( $post->post_type, self::POST_TYPES, true ) ) {
+		if ( ! in_array( $post->post_type, Msebaa_Content_Gate::post_types(), true ) ) {
 			return;
 		}
 

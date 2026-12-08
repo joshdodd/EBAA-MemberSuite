@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Members-only post and page content gating.
+ * Members-only content gating for posts, pages, and custom post types.
  *
  * @package Msebaa
  */
@@ -11,7 +11,8 @@ if (! defined('ABSPATH')) {
 }
 
 /**
- * Entitlement checks and `the_content` denial for members-only posts/pages.
+ * Entitlement checks, `the_content` denial, and REST redaction for
+ * members-only posts, pages, and public custom post types.
  */
 class Msebaa_Content_Gate
 {
@@ -27,20 +28,156 @@ class Msebaa_Content_Gate
 	private static bool $assets_queued = false;
 
 	/**
-	 * Register the singular content filter.
+	 * Register the singular content filter and the REST redaction hooks.
 	 *
 	 * Front-end only. Call from the plugin boot when `! is_admin()`.
+	 * REST requests are not `is_admin()`, so they reach this path.
 	 */
 	public static function register(): void
 	{
 		// Priority 1 runs before do_shortcode so restricted bodies never execute.
 		add_filter('the_content', array(__CLASS__, 'filter_content'), 1);
+
+		// Post types are registered on `init`; `rest_api_init` runs after it.
+		add_action('rest_api_init', array(__CLASS__, 'register_rest_filters'));
+	}
+
+	/**
+	 * Public post types left out of the default Members Only list.
+	 *
+	 * Popup Maker's popups and popup themes are never viewed as singular
+	 * pages, so the checkbox would have no effect there.
+	 *
+	 * @var string[]
+	 */
+	private const DEFAULT_EXCLUDED_POST_TYPES = array('popup', 'popup_theme');
+
+	/**
+	 * Post types that offer the Members Only checkbox and are gated on view.
+	 *
+	 * Every public post type with an admin UI except `attachment`, which has
+	 * its own media-details checkbox and file protection, and the types in
+	 * DEFAULT_EXCLUDED_POST_TYPES. Custom post types registered later are
+	 * included automatically. Call on or after `init`.
+	 *
+	 * Filter `msebaa_members_only_post_types` to add or remove types.
+	 *
+	 * @return string[]
+	 */
+	public static function post_types(): array
+	{
+		$types = array_values(
+			array_diff(
+				get_post_types(
+					array(
+						'public'  => true,
+						'show_ui' => true,
+					),
+					'names'
+				),
+				self::DEFAULT_EXCLUDED_POST_TYPES
+			)
+		);
+
+		/**
+		 * Post types that show the Members Only checkbox and are gated.
+		 *
+		 * @param string[] $types Post type names. `attachment` is always removed.
+		 */
+		$types = apply_filters('msebaa_members_only_post_types', $types);
+		if (! is_array($types)) {
+			return array();
+		}
+
+		$clean = array();
+		foreach ($types as $type) {
+			if (is_string($type) && 'attachment' !== $type && post_type_exists($type)) {
+				$clean[] = $type;
+			}
+		}
+
+		return array_values(array_unique($clean));
+	}
+
+	/**
+	 * Post types whose stored content may hold links to a protected file.
+	 *
+	 * Every public post type except `attachment`, ignoring the
+	 * `msebaa_members_only_post_types` filter: a type that is not gated can
+	 * still link to a members-only file. Non-public types are skipped because
+	 * some plugins keep serialized data in `post_content`.
+	 *
+	 * @return string[]
+	 */
+	public static function content_post_types(): array
+	{
+		$types = get_post_types(array('public' => true), 'names');
+		unset($types['attachment']);
+
+		return array_values($types);
+	}
+
+	/**
+	 * Add REST redaction to every gated post type.
+	 */
+	public static function register_rest_filters(): void
+	{
+		foreach (self::post_types() as $post_type) {
+			add_filter('rest_prepare_' . $post_type, array(__CLASS__, 'filter_rest_response'), 10, 2);
+		}
+	}
+
+	/**
+	 * Remove content and excerpt from REST responses for denied requesters.
+	 *
+	 * Mirrors how WordPress serves password-protected posts: `rendered`
+	 * becomes empty and `protected` is true. Users who can edit the item keep
+	 * the full response so the block editor never loads, and then saves, an
+	 * empty body.
+	 *
+	 * @param mixed   $response REST response.
+	 * @param WP_Post $post     Post being prepared.
+	 * @return mixed
+	 */
+	public static function filter_rest_response($response, $post)
+	{
+		if (! $response instanceof WP_REST_Response || ! $post instanceof WP_Post) {
+			return $response;
+		}
+
+		$post_id = (int) $post->ID;
+		if (self::is_allowed($post_id) || current_user_can('edit_post', $post_id)) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+		if (! is_array($data)) {
+			return $response;
+		}
+
+		foreach (array('content', 'excerpt') as $field) {
+			if (! isset($data[$field]) || ! is_array($data[$field])) {
+				continue;
+			}
+
+			$data[$field]['rendered']  = '';
+			$data[$field]['protected'] = true;
+			unset($data[$field]['raw'], $data[$field]['block_version']);
+		}
+
+		// Yoast SEO builds og:description and similar tags from the body when no
+		// meta description is set, and adds them to REST responses.
+		unset($data['yoast_head'], $data['yoast_head_json']);
+
+		$response->set_data($data);
+
+		return $response;
 	}
 
 	/**
 	 * Whether the item is flagged Members Only.
 	 *
-	 * @param int $post_id Post, page, or attachment ID.
+	 * @param int $post_id Post, page, custom post type item, or attachment ID.
 	 */
 	public static function is_members_only(int $post_id): bool
 	{
@@ -52,14 +189,14 @@ class Msebaa_Content_Gate
 	}
 
 	/**
-	 * Shared entitlement predicate for posts, pages, and media.
+	 * Shared entitlement predicate for posts, pages, custom post types, and media.
 	 *
 	 * Allowed when the item is not members-only, the requester has
 	 * `manage_options`, or the requester is signed in with a cached
 	 * benefits flag that is strictly true. Missing or unknown benefits
 	 * fail closed.
 	 *
-	 * @param int $post_id Post, page, or attachment ID.
+	 * @param int $post_id Post, page, custom post type item, or attachment ID.
 	 */
 	public static function is_allowed(int $post_id): bool
 	{
@@ -79,7 +216,7 @@ class Msebaa_Content_Gate
 	}
 
 	/**
-	 * Replace members-only body content on singular posts and pages.
+	 * Replace members-only body content on singular views of gated post types.
 	 *
 	 * Archives, search, and feeds are left unchanged so listing teasers stay visible.
 	 *
@@ -88,7 +225,13 @@ class Msebaa_Content_Gate
 	 */
 	public static function filter_content($content)
 	{
-		if (! is_string($content) || is_admin() || is_feed() || ! is_singular(array('post', 'page'))) {
+		if (! is_string($content) || is_admin() || is_feed()) {
+			return $content;
+		}
+
+		// is_singular( array() ) matches every singular view, so an empty list must bail.
+		$post_types = self::post_types();
+		if (array() === $post_types || ! is_singular($post_types)) {
 			return $content;
 		}
 
@@ -182,7 +325,7 @@ class Msebaa_Content_Gate
 	 * Signed-out visitors get a sign-in link back to this item.
 	 * Signed-in visitors get a sign-out link that returns to the site home.
 	 *
-	 * @param int $post_id Post or page ID.
+	 * @param int $post_id Gated item ID.
 	 */
 	public static function denial_markup(int $post_id): string
 	{
