@@ -73,6 +73,10 @@ Editors mark individual posts, pages, custom post type items (such as Resources)
 
 In the editor sidebar, open the **Members Only** box and check **Members Only**. Site administrators can still open the item.
 
+From the admin list (**Posts**, **Pages**, or a custom post type), hover a row, click **Quick Edit**, check or clear **Members Only**, then click **Update**. The checkbox appears whatever columns are shown. Bulk Edit does not change the flag.
+
+The **Members Only** column shows which items are marked. On a list screen that uses a saved Admin Columns Pro layout, the column appears only after it is added to that layout.
+
 The box appears on every public post type that has an admin screen, so custom post types added later get it automatically.   Media files use their own checkbox, described below. A developer can change the list with the `msebaa_members_only_post_types` filter:
 
 ```php

@@ -1,7 +1,8 @@
 <?php
 /**
- * Members Only controls: sidebar meta box for posts, pages, and public
- * custom post types; media-details checkbox for attachments.
+ * Members Only controls: sidebar meta box and list-table Quick Edit checkbox
+ * for posts, pages, and public custom post types; media-details checkbox for
+ * attachments.
  *
  * @package Msebaa
  */
@@ -26,10 +27,21 @@ class Msebaa_Members_Only_Meta {
 	public const NONCE_FIELD = 'msebaa_members_only_nonce';
 
 	/**
-	 * Register the meta box, the media-details field, and save-failure notices.
+	 * Column key on the posts list table. Quick Edit only renders custom
+	 * fields for registered columns.
+	 */
+	public const COLUMN = 'msebaa_members_only';
+
+	/**
+	 * Register the meta box, list column, Quick Edit field, the media-details
+	 * field, and save-failure notices.
 	 */
 	public static function register(): void {
 		add_action( 'add_meta_boxes', array( __CLASS__, 'add_meta_boxes' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register_list_columns' ) );
+		add_action( 'add_inline_data', array( __CLASS__, 'render_inline_data' ), 10, 2 );
+		add_action( 'admin_footer-edit.php', array( __CLASS__, 'render_quick_edit_template' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_list_assets' ) );
 		add_action( 'save_post', array( __CLASS__, 'save' ), 10, 2 );
 		add_action( 'admin_notices', array( __CLASS__, 'render_admin_notice' ) );
 		add_filter( 'attachment_fields_to_edit', array( __CLASS__, 'attachment_fields' ), 10, 2 );
@@ -87,10 +99,142 @@ class Msebaa_Members_Only_Meta {
 	}
 
 	/**
-	 * Persist the checkbox from the post editor.
+	 * Add the Members Only column to every gated post type's list table.
+	 *
+	 * Runs on `admin_init` so custom post types are registered, and so the
+	 * column is also present when Quick Edit re-renders a row over admin-ajax.
+	 */
+	public static function register_list_columns(): void {
+		foreach ( Msebaa_Content_Gate::post_types() as $post_type ) {
+			add_filter( "manage_{$post_type}_posts_columns", array( __CLASS__, 'add_list_column' ) );
+			add_action( "manage_{$post_type}_posts_custom_column", array( __CLASS__, 'render_list_column' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * Insert the column before Date, or at the end when there is no Date column.
+	 *
+	 * @param array<string, string> $columns Existing columns.
+	 * @return array<string, string>
+	 */
+	public static function add_list_column( array $columns ): array {
+		$label = __( 'Members Only', 'membersuite-ebaa' );
+		if ( ! isset( $columns['date'] ) ) {
+			$columns[ self::COLUMN ] = $label;
+			return $columns;
+		}
+
+		$out = array();
+		foreach ( $columns as $key => $value ) {
+			if ( 'date' === $key ) {
+				$out[ self::COLUMN ] = $label;
+			}
+			$out[ $key ] = $value;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Print the column cell.
+	 *
+	 * Column visibility can be changed by Screen Options or Admin Columns Pro,
+	 * so Quick Edit reads the flag from render_inline_data() instead.
+	 *
+	 * @param string $column  Column key.
+	 * @param int    $post_id Post ID.
+	 */
+	public static function render_list_column( string $column, int $post_id ): void {
+		if ( self::COLUMN !== $column ) {
+			return;
+		}
+
+		if ( self::is_flagged( $post_id ) ) {
+			echo esc_html__( 'Yes', 'membersuite-ebaa' );
+			return;
+		}
+
+		echo '<span aria-hidden="true">&#8212;</span><span class="screen-reader-text">' . esc_html__( 'No', 'membersuite-ebaa' ) . '</span>';
+	}
+
+	/**
+	 * Add the flag to the row's hidden Quick Edit data (`#inline_{ID}`).
+	 *
+	 * WordPress prints this block for every editable row whatever columns
+	 * are shown.
+	 *
+	 * @param WP_Post      $post             Row post.
+	 * @param WP_Post_Type $post_type_object Row post type.
+	 */
+	public static function render_inline_data( WP_Post $post, $post_type_object ): void {
+		if ( ! in_array( $post->post_type, Msebaa_Content_Gate::post_types(), true ) ) {
+			return;
+		}
+
+		echo '<div class="msebaa_members_only">' . ( self::is_flagged( (int) $post->ID ) ? '1' : '0' ) . '</div>';
+	}
+
+	/**
+	 * Print the Quick Edit checkbox as a template for the list-screen script.
+	 *
+	 * `quick_edit_custom_box` only fires for columns in the current layout,
+	 * which Admin Columns Pro can replace, so the script inserts this into
+	 * the Quick Edit row instead. Saved by save() through the same nonce.
+	 */
+	public static function render_quick_edit_template(): void {
+		if ( ! self::is_gated_list_screen() ) {
+			return;
+		}
+		?>
+		<template id="msebaa-quick-edit-template">
+			<fieldset class="inline-edit-col-right msebaa-quick-edit">
+				<div class="inline-edit-col">
+					<input type="hidden" name="<?php echo esc_attr( self::NONCE_FIELD ); ?>" value="<?php echo esc_attr( wp_create_nonce( self::NONCE_ACTION ) ); ?>" />
+					<label class="alignleft">
+						<input type="checkbox" name="msebaa_members_only" value="1" />
+						<span class="checkbox-title"><?php echo esc_html__( 'Members Only', 'membersuite-ebaa' ); ?></span>
+					</label>
+				</div>
+			</fieldset>
+		</template>
+		<?php
+	}
+
+	/**
+	 * Whether the current admin screen is the list table of a gated post type.
+	 */
+	private static function is_gated_list_screen(): bool {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		return $screen
+			&& 'edit' === $screen->base
+			&& in_array( $screen->post_type, Msebaa_Content_Gate::post_types(), true );
+	}
+
+	/**
+	 * Load the Quick Edit script on list screens of gated post types.
+	 *
+	 * @param string $hook_suffix Current admin page.
+	 */
+	public static function enqueue_list_assets( string $hook_suffix ): void {
+		if ( 'edit.php' !== $hook_suffix || ! self::is_gated_list_screen() ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'msebaa-quick-edit',
+			MSEBAA_PLUGIN_URL . 'admin/js/msebaa-quick-edit.js',
+			array( 'jquery', 'inline-edit-post' ),
+			MSEBAA_VERSION,
+			true
+		);
+	}
+
+	/**
+	 * Persist the checkbox from the post editor or Quick Edit.
 	 *
 	 * Users who cannot edit the item, or requests without a valid nonce,
-	 * do not change the flag. Missing nonce also covers autosave, quick edit,
+	 * do not change the flag. Missing nonce also covers autosave, bulk edit,
 	 * and REST saves that did not include this meta box.
 	 *
 	 * @param int     $post_id Post ID.
